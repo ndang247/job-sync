@@ -74,7 +74,7 @@
             class="button button-primary"
             id="startSyncButton"
             type="submit"
-            [disabled]="service.accounts().length === 0 || form.invalid"
+            [disabled]="service.accounts().length === 0"
           >
             Start sync
           </button>

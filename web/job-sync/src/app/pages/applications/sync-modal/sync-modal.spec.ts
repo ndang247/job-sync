@@ -105,6 +105,20 @@ describe('SyncModal', () => {
     expect(fixture.nativeElement.textContent).toContain('End date must be on or after start date.');
   });
 
+  it('keeps start sync enabled and shows a required error when a date is cleared', async () => {
+    await createComponent();
+    setDateValue('#syncStartDate', '');
+
+    const submitButton = fixture.nativeElement.querySelector('#startSyncButton') as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(false);
+
+    submitButton.click();
+    fixture.detectChanges();
+
+    expect(service.runSync).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Enter start date.');
+  });
+
   it('disables start sync when no connected accounts exist', async () => {
     await createComponent([]);
 

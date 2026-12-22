@@ -96,7 +96,7 @@ public class OpenAIService : IAIService
             * rejection or unsuccessful outcome notifications
             * role closure notifications
             * application withdrawal confirmations
-            * interview invitations or scheduling messages that do not otherwise confirm an application
+            * interview invitations or scheduling messages, even if they mention or acknowledge the application
             * emails where the applied company cannot be determined
 
             Priority rule:
