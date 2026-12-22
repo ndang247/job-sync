@@ -3,6 +3,8 @@ import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import * as signalR from '@microsoft/signalr';
 import { firstValueFrom, map, Observable, tap } from 'rxjs';
+import { API_BASE_URL } from './api-config';
+import { AuthService } from './auth/auth';
 import { StorageService } from './storage/storage';
 
 export type JobApplicationStatus =
@@ -67,9 +69,14 @@ export interface SyncState {
   caption: string;
 }
 
+export interface SyncDateRange {
+  startDate: string;
+  endDate: string;
+  timeZone?: string;
+}
+
 const PAGE_SIZE = 10;
 
-const API_BASE_URL = 'http://localhost:5084';
 const LAST_SYNC_KEY = 'lastSyncTimestamp';
 const STATUS_LABELS: Record<JobApplicationStatusKey, JobApplicationStatus> = {
   applied: 'Applied',
@@ -85,6 +92,7 @@ const STATUS_LABELS: Record<JobApplicationStatusKey, JobApplicationStatus> = {
 export class ApplicationsService {
   private readonly document = inject(DOCUMENT);
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
   private readonly storage = inject(StorageService);
 
   readonly applications = signal<JobApplication[]>([]);
@@ -217,11 +225,21 @@ export class ApplicationsService {
     });
   }
 
-  addGoogleAccount(): void {
+  async addGoogleAccount(): Promise<void> {
     const window = this.document.defaultView;
-    if (window) {
-      window.location.href = `${API_BASE_URL}/api/v1/mail-connect/gmail/start`;
-    }
+    if (!window) return;
+
+    const response = await firstValueFrom(
+      this.http.post<{ authorizationUrl: string }>(
+        `${API_BASE_URL}/api/v1/mail-connect/gmail/start`,
+        {},
+      ),
+    );
+    window.location.href = response.authorizationUrl;
+  }
+
+  logout(): void {
+    this.auth.logoutAndRedirect();
   }
 
   openSyncModal(): void {
@@ -284,7 +302,7 @@ export class ApplicationsService {
     }
   }
 
-  async runSync(accountId: string): Promise<void> {
+  async runSync(accountId: string, dateRange: SyncDateRange): Promise<void> {
     const account = this.accounts().find((a) => a.id === accountId) ?? this.accounts()[0];
     if (!account || this.syncState().syncing) return;
 
@@ -300,7 +318,9 @@ export class ApplicationsService {
 
     try {
       const connection = new signalR.HubConnectionBuilder()
-        .withUrl(`${API_BASE_URL}/hubs/sync`)
+        .withUrl(`${API_BASE_URL}/hubs/sync`, {
+          accessTokenFactory: () => this.auth.getAccessTokenForRealtime(),
+        })
         .withAutomaticReconnect()
         .build();
 
@@ -334,6 +354,7 @@ export class ApplicationsService {
       const { jobId } = await firstValueFrom(
         this.http.post<{ jobId: string }>(`${API_BASE_URL}/api/v1/sync`, {
           emailConnectionId: account.id,
+          dateRange,
         }),
       );
 
