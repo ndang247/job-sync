@@ -2,7 +2,17 @@ import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
+import {
+  catchError,
+  defer,
+  finalize,
+  firstValueFrom,
+  map,
+  Observable,
+  of,
+  shareReplay,
+  tap,
+} from 'rxjs';
 import { API_BASE_URL } from '../api-config';
 import { SKIP_AUTH } from './auth-context';
 
@@ -26,6 +36,7 @@ export interface AuthError {
 
 const PENDING_EMAIL_KEY = 'jobSyncPendingOtpEmail';
 const PENDING_RESEND_KEY = 'jobSyncPendingOtpResendAt';
+const REFRESH_LOCK_NAME = 'jobSyncAuthRefresh';
 
 @Injectable({
   providedIn: 'root',
@@ -78,26 +89,20 @@ export class AuthService {
     if (!force && this.hasUsableAccessToken()) return of(true);
     if (this.refreshRequest) return this.refreshRequest;
 
-    this.refreshRequest = this.http
-      .post<AuthSessionResponse>(
-        `${API_BASE_URL}/api/v1/auth/token/refresh`,
-        {},
-        { context: this.skipAuthContext(), withCredentials: true },
-      )
-      .pipe(
-        tap((response) => {
-          this.storeSession(response);
-        }),
-        map(() => true),
-        catchError(() => {
-          this.clearSession();
-          return of(false);
-        }),
-        finalize(() => {
-          this.refreshRequest = null;
-        }),
-        shareReplay({ bufferSize: 1, refCount: false }),
-      );
+    this.refreshRequest = this.postRefresh().pipe(
+      tap((response) => {
+        this.storeSession(response);
+      }),
+      map(() => true),
+      catchError(() => {
+        this.clearSession();
+        return of(false);
+      }),
+      finalize(() => {
+        this.refreshRequest = null;
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
 
     return this.refreshRequest;
   }
@@ -179,6 +184,19 @@ export class AuthService {
   private clearSession(): void {
     this.accessToken.set(null);
     this.tokenExpiresAt.set(null);
+  }
+
+  private postRefresh(): Observable<AuthSessionResponse> {
+    const request = this.http.post<AuthSessionResponse>(
+      `${API_BASE_URL}/api/v1/auth/token/refresh`,
+      {},
+      { context: this.skipAuthContext(), withCredentials: true },
+    );
+    const locks = this.document.defaultView?.navigator.locks;
+    if (!locks) return request;
+
+    // Tabs share one rotating refresh cookie, and the API revokes the session when a rotated token is reused.
+    return defer(async () => await locks.request(REFRESH_LOCK_NAME, () => firstValueFrom(request)));
   }
 
   private hasUsableAccessToken(): boolean {

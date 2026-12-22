@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { API_BASE_URL } from '../api-config';
 import { AuthService } from './auth';
 
@@ -79,5 +80,27 @@ describe('AuthService', () => {
     });
 
     expect(service.getAccessToken()).toBe('rotated-access-token');
+  });
+
+  it('serializes refreshes across tabs with a web lock', async () => {
+    const request = vi.fn((_name: string, callback: () => Promise<unknown>) => callback());
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+
+    try {
+      const authenticated = firstValueFrom(service.refreshSession());
+
+      expect(request).toHaveBeenCalledWith('jobSyncAuthRefresh', expect.any(Function));
+      http.expectOne(`${API_BASE_URL}/api/v1/auth/token/refresh`).flush({
+        tokenType: 'Bearer',
+        accessToken: 'locked-access-token',
+        expiresInSeconds: 900,
+        refreshTokenExpiresAt: '2026-06-17T00:00:00Z',
+      });
+
+      expect(await authenticated).toBe(true);
+      expect(service.getAccessToken()).toBe('locked-access-token');
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
   });
 });
